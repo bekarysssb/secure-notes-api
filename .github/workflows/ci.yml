@@ -58,3 +58,51 @@ jobs:
         with:
           name: sca-trivy
           path: trivy-sca.json
+
+  dast-zap:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate demo secrets and TLS cert (created in CI, never stored in repo)
+        run: |
+          mkdir -p secrets nginx/certs
+          openssl rand -base64 32 | tr -d '\n' > secrets/aes_key.txt
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=localhost" \
+            -keyout nginx/certs/server.key -out nginx/certs/server.crt
+          chmod 644 secrets/aes_key.txt nginx/certs/server.key nginx/certs/server.crt
+          echo "KC_ADMIN_PASSWORD=$(openssl rand -hex 12)" > .env
+          echo "GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 12)" >> .env
+
+      - name: Start hardened stack (proxy + WAF + API + Keycloak)
+        run: docker compose up -d --build api waf proxy keycloak
+
+      - name: Wait until the API answers through TLS proxy and WAF
+        run: |
+          for i in $(seq 1 60); do
+            if curl -ks https://localhost:8443/ | grep -q "SecureNotes API is running"; then
+              echo "stack is up"; exit 0
+            fi
+            sleep 5
+          done
+          docker compose logs --tail=100
+          exit 1
+
+      - name: DAST - OWASP ZAP baseline scan against the running stack
+        run: |
+          mkdir -p zap-out && chmod 777 zap-out
+          docker run --rm --network host -v "$PWD/zap-out:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t https://localhost:8443 -r zap-report.html -J zap-report.json -I
+
+      - name: Upload ZAP report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dast-zap-report
+          path: zap-out/
+
+      - name: Stop stack
+        if: always()
+        run: docker compose down -v

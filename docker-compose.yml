@@ -107,6 +107,8 @@ services:
     ports: ["127.0.0.1:3000:3000"]
     volumes:
       - ./observability/grafana/provisioning/datasources/ds.yml:/etc/grafana/provisioning/datasources/ds.yml:ro
+      - ./observability/grafana/provisioning/dashboards/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ./observability/grafana/dashboards:/etc/grafana/dashboards:ro
     networks: [edge, internal]
     mem_limit: 512m
     restart: unless-stopped

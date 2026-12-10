@@ -7,3 +7,4 @@ local.properties
 secrets/
 nginx/certs/server.key
 body.json
+nginx/certs/
