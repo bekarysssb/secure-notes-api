@@ -1,0 +1,13 @@
+groups:
+  - name: securenotes
+    rules:
+      - alert: ApiDown
+        expr: up{job="api"} == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations: {summary: "SecureNotes API is down (SEV2, see docs/incident-response.md)"}
+      - alert: AttackBurst
+        expr: sum(rate(nginx_http_requests_total[1m])) > 15
+        for: 30s
+        labels: {severity: warning}
+        annotations: {summary: "Request rate above the 10 r/s limit: possible flood (SEV3)"}

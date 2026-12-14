@@ -8,10 +8,11 @@ import java.util.Base64
 
 object NoteCrypto {
     private fun loadKey(): ByteArray {
+        // Production path: key is read from OpenBao. AES_KEY env var is a local-dev fallback only.
         val b64 = System.getenv("AES_KEY")
-            ?: System.getenv("AES_KEY_FILE")?.let { java.io.File(it).readText().trim() }
-            ?: error("Set AES_KEY or AES_KEY_FILE")
-        return Base64.getDecoder().decode(b64).also { require(it.size == 32) }
+            ?: OpenBao.readSecret("secure-notes", "aes_key")
+            ?: error("AES key not available: configure BAO_ADDR + BAO_TOKEN_FILE (OpenBao) or AES_KEY for local dev")
+        return Base64.getDecoder().decode(b64.trim()).also { require(it.size == 32) { "AES key must be 32 bytes" } }
     }
     private val secretKey = SecretKeySpec(loadKey(), "AES")
 

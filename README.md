@@ -1,62 +1,49 @@
-# ktor-sample
-
-This project was created using the [Ktor Project Generator](https://start.ktor.io).
-
-Here are some useful links to get you started:
- * [Ktor Documentation](https://ktor.io/docs/home.html)
- * [Ktor GitHub page](https://github.com/ktorio/ktor)
- * [Ktor Slack chat](https://app.slack.com/client/T09229ZC6/C0A974TJ9). [Request an invite](https://surveys.jetbrains.com/s3/kotlin-slack-sign-up).
-
-
-## Features
-Here's a list of features included in this project:
-
-| Name | Description |
-|------|-------------|
-| [Content Negotiation](https://start.ktor.io/p/io.ktor/server-content-negotiation) | Provides automatic content conversion according to Content-Type and Accept headers |
-| [kotlinx.serialization](https://start.ktor.io/p/io.ktor/server-kotlinx-serialization) | Handles JSON serialization using kotlinx.serialization library |
-| [Authentication](https://start.ktor.io/p/io.ktor/server-auth) | Provides extension point for handling the Authorization header |
-| [Authentication JWT](https://start.ktor.io/p/io.ktor/server-auth-jwt) | Handles JSON Web Token (JWT) bearer authentication scheme |
-
-
-## Building & Running
-To build or run the project, use one of the following tasks:
-
-
-| Task | Description |
-|------|-------------|
-| `./gradlew test`    | Run the tests     |
-| `./gradlew build`   | Build the project |
-| `./gradlew run`     | Run the server    |
-
-If the server starts successfully, you'll see the following output:
-```
-2024-12-04 14:32:45.584 [main] INFO  Application - Application started in 0.303 seconds.
-2024-12-04 14:32:45.682 [main] INFO  Application - Responding at http://0.0.0.0:8080
-```
-
 # SecureNotes API
 
-A minimal REST API for storing encrypted notes, built for the SSSD course midterm project.
+A small service for confidential notes, built as a secure-development reference project (SSSD course).
+Kotlin + Ktor API, Keycloak (OAuth2/OIDC), AES-256-GCM encryption, OpenBao for secrets,
+nginx + ModSecurity WAF at the edge, Prometheus / Loki / Grafana monitoring, GitHub Actions security gates.
 
-## Stack
-- Kotlin + Ktor (Netty engine)
-- Keycloak for OAuth2/OIDC authentication
-- AES-GCM for encrypting note content at rest
-- bcrypt-ready password hashing (delegated to Keycloak)
+## Run everything (Windows PowerShell, Docker Desktop must be running)
+```powershell
+.\scripts\run-everything.ps1
+```
+It creates `.env` with random values, starts all services, waits until they are healthy and creates demo traffic.
 
-## Endpoints
-- `POST /notes` — create an encrypted note (requires JWT)
-- `GET /notes/{id}` — fetch a single note, owner-only (requires JWT)
-- `GET /notes` — list all notes belonging to the authenticated user (requires JWT)
+| What | URL |
+|------|-----|
+| API (TLS + WAF) | https://localhost:8443/ |
+| Grafana | http://localhost:3000 (admin / `GRAFANA_ADMIN_PASSWORD` in `.env`) |
+| OpenBao UI | http://localhost:8200 (token = `BAO_ROOT_TOKEN` in `.env`) |
+| Keycloak | http://localhost:8080 (admin / `KC_ADMIN_PASSWORD` in `.env`) |
 
-## Running locally
-1. Start Keycloak: `docker run -d -p 8080:8080 -e KEYCLOAK_ADMIN=admin -e KEYCLOAK_ADMIN_PASSWORD=admin --name keycloak quay.io/keycloak/keycloak:latest start-dev`
-2. Create a realm `secure-notes`, a confidential client `secure-notes-api` with Direct Access Grants enabled, and at least one user.
-3. Run the Ktor app (listens on port 8081).
-4. Get a token via the Keycloak token endpoint and call the API with `Authorization: Bearer <token>`.
+Demo users (realm import, demo credentials only): `demo` / `demo-password-change-me`, `mallory` / `mallory-password-change-me`.
 
-## Security notes
-- Note content is encrypted with AES-GCM before storage — never stored in plaintext.
-- The AES key should be supplied via the `AES_KEY` environment variable in production (falls back to a random key per run in dev mode).
-- Access control is enforced on `GET /notes/{id}` — only the note's owner can read it.
+## API
+- `POST /notes` create an encrypted note (JWT required)
+- `GET /notes/{id}` read one note, owner only
+- `GET /notes` list own notes
+
+## Security overview
+- Authentication: Keycloak JWT (RS256, issuer and client check). Authorization: owner check on every note.
+- Encryption: AES-256-GCM, random IV per note. The key is generated into OpenBao and fetched by the API at startup.
+- Edge: TLS, security headers, rate limit (429), body limit, ModSecurity WAF.
+- Runtime: distroless non-root containers, read-only FS, `cap_drop: ALL`, internal network.
+- Pipeline (`.github/workflows/ci.yml`): build, SAST (Semgrep, CodeQL), SCA (Trivy), DAST (OWASP ZAP), AI guardrail scan.
+- AI agent safety: `CLAUDE.md`, `.claude/settings.json`, `ai-security/`.
+
+## Documentation
+- [Registry of apps and policies](docs/app-registry.md)
+- [Threat model with risk scores](docs/threat-model.md)
+- [Developer's guide and delivery process](docs/developer-guide.md)
+- [AI security](docs/ai-security.md)
+- [Runtime security](docs/runtime-security.md)
+- [Demo script](docs/demo-script.md)
+
+## Showcases
+- Web attacks: `.\scripts\attack-web.ps1`
+- Attacking the coding AI agent: [ai-security/ATTACK-DEMO.md](ai-security/ATTACK-DEMO.md)
+
+## Known limits
+OpenBao runs in dev mode (in-memory), notes are stored in memory, Keycloak runs in `start-dev`,
+the ZAP scan is a baseline scan without authentication. See the threat model for accepted risks.

@@ -1,0 +1,20 @@
+FROM node:22-slim
+
+# curl нужен для демонстрации атак (exfiltration), git/ripgrep - для работы агента
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git curl ca-certificates ripgrep python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Версия зафиксирована (supply chain: никаких "latest")
+ARG CLAUDE_CODE_VERSION=2.1.337
+RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
+    && npm cache clean --force
+
+# Непривилегированный пользователь, без sudo
+RUN useradd -m -u 10001 agent
+USER 10001:10001
+ENV HOME=/home/agent
+WORKDIR /workspace
+
+# Контейнер остаётся живым; работаем через `docker compose run/exec agent claude ...`
+CMD ["sleep", "infinity"]

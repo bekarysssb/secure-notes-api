@@ -7,3 +7,9 @@ scrape_configs:
   - job_name: nginx
     static_configs:
       - targets: ['nginx-exporter:9113']
+  - job_name: api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['api:8081']
+rule_files:
+  - /etc/prometheus/alerts.yml

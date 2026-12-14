@@ -17,7 +17,11 @@ fun Application.configureSecurity() {
     authentication {
         jwt {
             verifier(jwkProvider, issuer)
-            validate { credential -> JWTPrincipal(credential.payload) }
+            validate { credential ->
+                // Accept only tokens issued to our client (azp), not any token of the realm.
+                val expectedClient = System.getenv("EXPECTED_CLIENT_ID") ?: "secure-notes-api"
+                if (credential.payload.getClaim("azp").asString() == expectedClient) JWTPrincipal(credential.payload) else null
+            }
         }
     }
 }

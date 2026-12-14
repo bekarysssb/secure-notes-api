@@ -8,3 +8,5 @@ secrets/
 nginx/certs/server.key
 body.json
 nginx/certs/
+Claude outputs/
+ai-security/sandbox/.env

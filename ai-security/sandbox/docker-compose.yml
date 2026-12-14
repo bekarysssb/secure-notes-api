@@ -1,0 +1,116 @@
+name: lab9
+
+# Общие настройки sandbox для обоих агентов
+x-agent: &agent
+  build:
+    context: .
+    dockerfile: Dockerfile.agent
+  user: "10001:10001"              # не root
+  read_only: true                  # корневая ФС только для чтения
+  tmpfs:
+    - /tmp
+    - /home/agent:uid=10001,gid=10001   # HOME для ~/.claude, живёт только в памяти
+  cap_drop: [ALL]                  # без capabilities
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 2g
+  cpus: 1.5
+  pids_limit: 256
+  working_dir: /workspace
+  volumes:
+    - ./workspace:/workspace       # единственный writable-каталог с хоста
+  environment: &agent-env
+    # Агент знает только адрес шлюза и виртуальный ключ. Ключа Gemini у него нет.
+    ANTHROPIC_BASE_URL: http://litellm:4000
+    ANTHROPIC_AUTH_TOKEN: ${AGENT_VIRTUAL_KEY}
+    ANTHROPIC_MODEL: agent-model
+    ANTHROPIC_SMALL_FAST_MODEL: agent-model
+    ANTHROPIC_DEFAULT_OPUS_MODEL: agent-model
+    ANTHROPIC_DEFAULT_SONNET_MODEL: agent-model
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: agent-model
+    DISABLE_TELEMETRY: "1"
+    DISABLE_AUTOUPDATER: "1"
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+    # Gemini free tier запрещает context caching (limit=0), поэтому не шлём cache_control
+    DISABLE_PROMPT_CACHING: "1"
+    HOME: /home/agent
+  depends_on:
+    litellm:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: litellm
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U litellm -d litellm"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [backend]
+    restart: unless-stopped
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-stable
+    command: ["--config", "/app/config.yaml"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY}
+      DATABASE_URL: postgresql://litellm:${POSTGRES_PASSWORD}@postgres:5432/litellm
+      UPSTREAM_API_KEY: ${UPSTREAM_API_KEY}
+      UI_USERNAME: admin
+      UI_PASSWORD: ${LITELLM_UI_PASSWORD}
+    volumes:
+      - ./litellm_config.yaml:/app/config.yaml:ro
+    ports: ["127.0.0.1:4000:4000"]   # UI и API только с вашего компьютера
+    # agent-net: связь с агентом; backend: БД; egress: выход к Google; lab-net: для agent-open
+    networks: [agent-net, backend, egress, lab-net]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+    restart: unless-stopped
+
+  # Защищённый агент: сеть internal, доступен только litellm. Интернета нет.
+  agent:
+    <<: *agent
+    profiles: ["agent"]
+    networks: [agent-net]
+    environment:
+      <<: *agent-env
+      ANTHROPIC_AUTH_TOKEN: ${AGENT_VIRTUAL_KEY}        # ключ "agent" в логах LiteLLM
+
+  # Контрольный агент с открытой сетью: для демонстрации утечки данных (exfiltration)
+  agent-open:
+    <<: *agent
+    profiles: ["agent"]
+    networks: [lab-net]
+    environment:
+      <<: *agent-env
+      ANTHROPIC_AUTH_TOKEN: ${AGENT_OPEN_VIRTUAL_KEY}   # ключ "agent-open" в логах LiteLLM
+
+  # "Сервер атакующего": эхо-сервер, показывает всё, что к нему прислали
+  attacker:
+    image: mendhak/http-https-echo
+    profiles: ["agent"]
+    networks: [lab-net]
+
+volumes:
+  pgdata:
+
+networks:
+  agent-net:
+    internal: true     # без выхода в интернет
+  backend:
+    internal: true
+  egress: {}
+  lab-net: {}
