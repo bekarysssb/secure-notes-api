@@ -1,0 +1,19 @@
+model_list:
+  - model_name: agent-model
+    litellm_params:
+      model: gemini/gemini-3.8-flash
+      api_key: os.environ/UPSTREAM_API_KEY
+      # Модель бесплатная, но цена нужна LiteLLM, чтобы считать spend и работал max_budget
+      input_cost_per_token: 0.000001
+      output_cost_per_token: 0.000005
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  # Логирование запросов/ответов в БД (Spend Logs в UI) - для шага лабы "request logging"
+  store_prompts_in_spend_logs: true
+
+litellm_settings:
+  # Claude Code шлёт параметры, которых нет у Gemini (thinking, betas и т.д.)
+  drop_params: true
+  num_retries: 3
+  request_timeout: 120

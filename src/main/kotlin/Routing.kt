@@ -10,6 +10,7 @@ import io.ktor.http.*
 import kotlinx.serialization.Serializable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 @Serializable
 data class NoteRequest(val content: String)
@@ -20,9 +21,26 @@ data class NoteResponse(val id: String, val content: String)
 data class StoredNote(val ownerId: String, val encryptedContent: String)
 
 val notesDb = ConcurrentHashMap<String, StoredNote>()
+val requestsTotal = AtomicLong(0)
+val startedAtMillis = System.currentTimeMillis()
 
 fun Application.configureRouting() {
+    intercept(ApplicationCallPipeline.Setup) { requestsTotal.incrementAndGet() }
     routing {
+        // Operational endpoints (Lecture 12). nginx hides them from the outside; Prometheus scrapes them internally.
+        get("/health/liveness") { call.respondText("OK") }
+        get("/health/readiness") { call.respondText("OK") }
+        get("/metrics") {
+            val body = buildString {
+                append("# TYPE securenotes_http_requests_total counter\n")
+                append("securenotes_http_requests_total ${requestsTotal.get()}\n")
+                append("# TYPE securenotes_notes_stored gauge\n")
+                append("securenotes_notes_stored ${notesDb.size}\n")
+                append("# TYPE securenotes_uptime_seconds gauge\n")
+                append("securenotes_uptime_seconds ${(System.currentTimeMillis() - startedAtMillis) / 1000}\n")
+            }
+            call.respondText(body, ContentType.parse("text/plain; version=0.0.4"))
+        }
         get("/") {
             call.respondText("SecureNotes API is running")
         }
